@@ -1,0 +1,13 @@
+{
+  "firestore": {
+    "database": "ai-studio-toloba-eb6411e0-5943-4cef-98a5-97d644048ef0",
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "functions": {
+    "source": "functions",
+    "predeploy": ["npm --prefix \"$RESOURCE_DIR\" run build"]
+  }
+}

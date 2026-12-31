@@ -1,0 +1,711 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Global Safety Net (Default Deny)
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlotId(id) {
+      return id is string && id.size() == 1 && id.matches('^[1-8]$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSuperAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'adenwalahussain47@gmail.com' ||
+        exists(/databases/$(database)/documents/superAdmins/$(request.auth.uid))
+      );
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptTimestamp(data, key) {
+      return !(key in data) || (data[key] is timestamp);
+    }
+
+    function isPhoneLike(val) {
+      return val is string && val.size() <= 20 && val.matches('^(\\+[0-9]{7,15}|[0-9]{10,15}|)$');
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (NO existing()/diff() inside helpers!)
+    // -------------------------------------------------------------------------
+    function isValidAdmin(data, uid) {
+      return data.keys().hasAll(['uid', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'grantedAt'])
+        && data.uid is string && data.uid == uid && data.uid.size() <= 128
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'registrationStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'memberId', 'role', 'registrationStatus', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == uid && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isOptString(data, 'memberId', 64)
+        && data.role in ['SUPER_ADMIN', 'ADMIN', 'MEMBER']
+        && data.registrationStatus in ['PENDING', 'APPROVED', 'REJECTED']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateContact(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'whatsappNumber', 'fcmToken', 'updatedAt'])
+        && data.uid is string && data.uid == uid && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!( 'whatsappNumber' in data) || isPhoneLike(data.whatsappNumber))
+        && isOptString(data, 'fcmToken', 512)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, memberId) {
+      return data.keys().hasAll(['memberId', 'fullName', 'searchNameLower', 'registrationStatus', 'requestedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['memberId', 'fullName', 'searchNameLower', 'whatsappLast4', 'registrationStatus', 'userUid', 'requestedByUid', 'createdAt', 'updatedAt'])
+        && data.memberId is string && data.memberId == memberId && isValidId(data.memberId) && data.memberId.size() >= 3 && data.memberId.size() <= 64
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.searchNameLower is string && data.searchNameLower.size() >= 2 && data.searchNameLower.size() <= 120
+        && isOptString(data, 'whatsappLast4', 4)
+        && data.registrationStatus in ['PENDING', 'APPROVED', 'REJECTED']
+        && isOptString(data, 'userUid', 128)
+        && data.requestedByUid is string && isValidId(data.requestedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemberPrivateInfo(data, memberId) {
+      return data.keys().hasAll(['memberId', 'whatsappNumber', 'updatedAt'])
+        && data.keys().hasOnly(['memberId', 'whatsappNumber', 'notes', 'updatedAt'])
+        && data.memberId is string && data.memberId == memberId && data.memberId.size() <= 64
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20 && data.whatsappNumber.matches('^(\\+[0-9]{7,15}|[0-9]{10,15})$')
+        && isOptString(data, 'notes', 300)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemberRequest(data, requestId) {
+      return data.keys().hasAll(['requestId', 'fullName', 'searchNameLower', 'whatsappNumber', 'requestedByUid', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requestId', 'fullName', 'searchNameLower', 'whatsappNumber', 'requestedByUid', 'status', 'approvedMemberId', 'reviewedByUid', 'createdAt', 'updatedAt'])
+        && data.requestId is string && data.requestId == requestId && isValidId(data.requestId)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.searchNameLower is string && data.searchNameLower.size() >= 2 && data.searchNameLower.size() <= 120
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20 && data.whatsappNumber.matches('^(\\+[0-9]{7,15}|[0-9]{10,15})$')
+        && data.requestedByUid is string && isValidId(data.requestedByUid)
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED']
+        && isOptString(data, 'approvedMemberId', 64)
+        && isOptString(data, 'reviewedByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvent(data, eventId) {
+      return data.keys().hasAll(['eventId', 'name', 'eventDate', 'eventTime', 'venue', 'thaalPriceInr', 'bookingOpenAt', 'bookingCloseAt', 'status', 'autoCloseEnabled', 'nextThaalNumber', 'upiVpa', 'upiMerchantName', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['eventId', 'name', 'eventDate', 'eventTime', 'venue', 'thaalPriceInr', 'bookingOpenAt', 'bookingCloseAt', 'status', 'autoCloseEnabled', 'nextThaalNumber', 'upiVpa', 'upiMerchantName', 'upiQrStoragePath', 'upiQrUrl', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.eventId is string && data.eventId == eventId && isValidId(data.eventId)
+        && data.name is string && data.name.size() >= 3 && data.name.size() <= 120
+        && data.eventDate is string && data.eventDate.size() >= 4 && data.eventDate.size() <= 32
+        && data.eventTime is string && data.eventTime.size() >= 3 && data.eventTime.size() <= 32
+        && data.venue is string && data.venue.size() >= 3 && data.venue.size() <= 160
+        && (data.thaalPriceInr is int || data.thaalPriceInr is float) && data.thaalPriceInr > 0 && data.thaalPriceInr <= 1000000
+        && data.bookingOpenAt is timestamp
+        && data.bookingCloseAt is timestamp
+        && data.status in ['DRAFT', 'OPEN', 'CLOSED']
+        && data.autoCloseEnabled is bool
+        && data.nextThaalNumber is int && data.nextThaalNumber >= 1 && data.nextThaalNumber <= 100000
+        && data.upiVpa is string && data.upiVpa.size() >= 3 && data.upiVpa.size() <= 100
+        && data.upiMerchantName is string && data.upiMerchantName.size() >= 2 && data.upiMerchantName.size() <= 100
+        && isOptString(data, 'upiQrStoragePath', 260)
+        && isOptString(data, 'upiQrUrl', 600)
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleInvite(data, inviteId) {
+      return data.keys().hasAll(['inviteId', 'emailLower', 'displayName', 'role', 'status', 'invitedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['inviteId', 'emailLower', 'displayName', 'whatsappNumber', 'role', 'status', 'invitedByUid', 'claimedUid', 'createdAt', 'updatedAt'])
+        && data.inviteId is string && data.inviteId == inviteId && isValidId(data.inviteId)
+        && data.emailLower is string && data.emailLower.size() >= 5 && data.emailLower.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120
+        && (!('whatsappNumber' in data) || isPhoneLike(data.whatsappNumber))
+        && data.role in ['SUPER_ADMIN', 'ADMIN', 'MEMBER']
+        && data.status in ['INVITED', 'CLAIMED', 'REVOKED']
+        && data.invitedByUid is string && isValidId(data.invitedByUid)
+        && isOptString(data, 'claimedUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidThaal(data, eventId, thaalId) {
+      return data.keys().hasAll(['thaalId', 'eventId', 'thaalNumber', 'bookedByUid', 'ownerUid', 'beneficiaryName', 'isForUnregistered', 'paymentStatus', 'activeGuestCount', 'maxGuests', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['thaalId', 'eventId', 'thaalNumber', 'bookedByUid', 'ownerUid', 'beneficiaryMemberId', 'beneficiaryName', 'isForUnregistered', 'paymentStatus', 'activeGuestCount', 'maxGuests', 'createdAt', 'updatedAt'])
+        && data.thaalId is string && data.thaalId == thaalId && isValidId(data.thaalId)
+        && data.eventId is string && data.eventId == eventId && isValidId(data.eventId)
+        && data.thaalNumber is int && data.thaalNumber >= 1 && data.thaalNumber <= 100000
+        && data.bookedByUid is string && isValidId(data.bookedByUid)
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && isOptString(data, 'beneficiaryMemberId', 64)
+        && data.beneficiaryName is string && data.beneficiaryName.size() >= 2 && data.beneficiaryName.size() <= 120
+        && data.isForUnregistered is bool
+        && data.paymentStatus in ['AWAITING_PAYMENT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED']
+        && data.activeGuestCount is int && data.activeGuestCount >= 0 && data.activeGuestCount <= 8
+        && data.maxGuests is int && data.maxGuests == 8
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuestSlot(data, eventId, thaalId, slotId) {
+      return data.keys().hasAll(['slotNumber', 'eventId', 'thaalId', 'thaalNumber', 'memberId', 'memberName', 'attendanceStatus', 'addedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['slotNumber', 'eventId', 'thaalId', 'thaalNumber', 'memberId', 'memberName', 'attendanceStatus', 'addedByUid', 'replacedMemberId', 'whatsappSentAt', 'confirmedAt', 'declinedAt', 'createdAt', 'updatedAt'])
+        && isValidSlotId(slotId)
+        && data.slotNumber is int && data.slotNumber >= 1 && data.slotNumber <= 8 && string(data.slotNumber) == slotId
+        && data.eventId is string && data.eventId == eventId
+        && data.thaalId is string && data.thaalId == thaalId
+        && data.thaalNumber is int && data.thaalNumber >= 1
+        && data.memberId is string && isValidId(data.memberId) && data.memberId.size() >= 3 && data.memberId.size() <= 64
+        && data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 120
+        && data.attendanceStatus in ['INVITATION_SENT', 'PENDING', 'CONFIRMED_WHATSAPP', 'CONFIRMED_MANUAL', 'DECLINED']
+        && data.addedByUid is string && isValidId(data.addedByUid)
+        && isOptString(data, 'replacedMemberId', 64)
+        && isOptTimestamp(data, 'whatsappSentAt')
+        && isOptTimestamp(data, 'confirmedAt')
+        && isOptTimestamp(data, 'declinedAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAllocationLock(data, eventId, memberId) {
+      return data.keys().hasAll(['eventId', 'memberId', 'memberName', 'thaalId', 'thaalNumber', 'slotNumber', 'allocatedByUid', 'createdAt'])
+        && data.keys().hasOnly(['eventId', 'memberId', 'memberName', 'thaalId', 'thaalNumber', 'slotNumber', 'allocatedByUid', 'createdAt'])
+        && data.eventId is string && data.eventId == eventId
+        && data.memberId is string && data.memberId == memberId && isValidId(data.memberId)
+        && data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 120
+        && data.thaalId is string && isValidId(data.thaalId)
+        && data.thaalNumber is int && data.thaalNumber >= 1
+        && data.slotNumber is int && data.slotNumber >= 1 && data.slotNumber <= 8
+        && data.allocatedByUid is string && isValidId(data.allocatedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPayment(data, paymentId) {
+      return data.keys().hasAll(['paymentId', 'eventId', 'thaalId', 'thaalNumber', 'payerUid', 'amountInr', 'method', 'upiTransactionRef', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['paymentId', 'eventId', 'thaalId', 'thaalNumber', 'payerUid', 'amountInr', 'method', 'upiTransactionRef', 'screenshotStoragePath', 'status', 'rejectionReason', 'reviewedByUid', 'reviewedAt', 'createdAt', 'updatedAt'])
+        && data.paymentId is string && data.paymentId == paymentId && isValidId(data.paymentId)
+        && data.eventId is string && isValidId(data.eventId)
+        && data.thaalId is string && isValidId(data.thaalId)
+        && data.thaalNumber is int && data.thaalNumber >= 1
+        && data.payerUid is string && isValidId(data.payerUid)
+        && (data.amountInr is int || data.amountInr is float) && data.amountInr > 0 && data.amountInr <= 1000000
+        && data.method in ['UPI_MANUAL', 'RAZORPAY']
+        && data.upiTransactionRef is string && data.upiTransactionRef.size() >= 4 && data.upiTransactionRef.size() <= 64 && data.upiTransactionRef.matches('^[a-zA-Z0-9_\\-\\.]+$')
+        && isOptString(data, 'screenshotStoragePath', 300)
+        && data.status in ['PENDING_APPROVAL', 'APPROVED', 'REJECTED']
+        && isOptString(data, 'rejectionReason', 240)
+        && isOptString(data, 'reviewedByUid', 128)
+        && isOptTimestamp(data, 'reviewedAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data, announcementId) {
+      return data.keys().hasAll(['announcementId', 'eventId', 'title', 'body', 'audience', 'sentByUid', 'createdAt'])
+        && data.keys().hasOnly(['announcementId', 'eventId', 'title', 'body', 'audience', 'sentByUid', 'createdAt'])
+        && data.announcementId is string && data.announcementId == announcementId && isValidId(data.announcementId)
+        && data.eventId is string && isValidId(data.eventId)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 4 && data.body.size() <= 1000
+        && data.audience in ['ALL_MEMBERS', 'THAAL_OWNERS', 'UNPAID']
+        && data.sentByUid is string && isValidId(data.sentByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data, logId) {
+      return data.keys().hasAll(['logId', 'action', 'actorUid', 'targetPath', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['logId', 'action', 'actorUid', 'targetPath', 'summary', 'createdAt'])
+        && data.logId is string && data.logId == logId && isValidId(data.logId)
+        && data.action is string && data.action.size() >= 3 && data.action.size() <= 80
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.targetPath is string && data.targetPath.size() >= 3 && data.targetPath.size() <= 240
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /superAdmins/{uid} (Read-only for Super Admin; provisioned server-side)
+    // -------------------------------------------------------------------------
+    match /superAdmins/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /admins/{uid} (Managed exclusively by Super Admin)
+    // -------------------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isSuperAdmin() && isValidAdmin(incoming(), uid) && incoming().grantedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(uid) && isSuperAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /roleInvites/{inviteId} (Pre-assigned users & roles managed by Super Admin)
+    // -------------------------------------------------------------------------
+    match /roleInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && isVerified() && (
+        isSuperAdmin() || (request.auth.token.email is string && existing().emailLower == request.auth.token.email.lower())
+      );
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(inviteId)
+        && isSuperAdmin()
+        && isValidRoleInvite(incoming(), inviteId)
+        && incoming().invitedByUid == request.auth.uid
+        && incoming().status == 'INVITED'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(inviteId)
+        && isSuperAdmin()
+        && isValidRoleInvite(incoming(), inviteId)
+        && incoming().inviteId == existing().inviteId
+        && incoming().invitedByUid == existing().invitedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(inviteId) && isSuperAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{uid} and isolated /private/contact
+    // -------------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isVerified()
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().role in ['SUPER_ADMIN', 'ADMIN', 'MEMBER']) || (
+            request.auth.uid == uid
+            && incoming().role == 'MEMBER'
+            && incoming().registrationStatus == 'PENDING'
+          )
+        );
+      allow update: if isValidId(uid)
+        && isVerified()
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Super Admin can promote/demote between ADMIN and MEMBER and update approval status
+          (
+            isSuperAdmin()
+            && incoming().role in ['SUPER_ADMIN', 'ADMIN', 'MEMBER']
+            && (existing().role != 'SUPER_ADMIN' || incoming().role == 'SUPER_ADMIN')
+          ) ||
+          // Admin can approve/reject members and assign memberId, but CANNOT change role!
+          (
+            isAdmin()
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberId', 'registrationStatus', 'displayName', 'updatedAt'])
+          ) ||
+          // Member can only edit their own display name
+          (
+            request.auth.uid == uid
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+
+      match /private/contact {
+        allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isAdmin());
+        allow list: if false;
+        allow create, update: if isValidId(uid)
+          && isVerified()
+          && (request.auth.uid == uid || isAdmin())
+          && isValidUserPrivateContact(incoming(), uid)
+          && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // /members/{memberId} (No raw PII) & /private/info (Isolated WhatsApp PII)
+    // -------------------------------------------------------------------------
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && isVerified() && (
+        isAdmin() || existing().registrationStatus == 'APPROVED' || existing().requestedByUid == request.auth.uid
+      );
+      allow list: if isVerified() && (
+        isAdmin() || resource.data.registrationStatus == 'APPROVED' || resource.data.requestedByUid == request.auth.uid
+      );
+      allow create: if isValidId(memberId)
+        && isAdmin()
+        && isValidMember(incoming(), memberId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(memberId)
+        && isAdmin()
+        && isValidMember(incoming(), memberId)
+        && incoming().memberId == existing().memberId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(memberId) && isAdmin();
+
+      match /private/info {
+        allow get: if isValidId(memberId) && isVerified() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/members/$(memberId)).data.userUid == request.auth.uid
+        );
+        allow list: if false;
+        allow create, update: if isValidId(memberId)
+          && isAdmin()
+          && isValidMemberPrivateInfo(incoming(), memberId)
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(memberId) && isAdmin();
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // /memberRequests/{requestId} (Unregistered Member Approval Queue)
+    // -------------------------------------------------------------------------
+    match /memberRequests/{requestId} {
+      allow get: if isValidId(requestId) && isVerified() && (
+        isAdmin() || existing().requestedByUid == request.auth.uid
+      );
+      allow list: if isVerified() && (
+        isAdmin() || resource.data.requestedByUid == request.auth.uid
+      );
+      allow create: if isValidId(requestId)
+        && isVerified()
+        && isValidMemberRequest(incoming(), requestId)
+        && incoming().requestedByUid == request.auth.uid
+        && incoming().status == 'PENDING'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId)
+        && isAdmin()
+        && isValidMemberRequest(incoming(), requestId)
+        && incoming().requestId == existing().requestId
+        && incoming().requestedByUid == existing().requestedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /events/{eventId}
+    // -------------------------------------------------------------------------
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && isVerified();
+      allow list: if isVerified() && (isAdmin() || resource.data.status in ['OPEN', 'CLOSED']);
+      allow create: if isValidId(eventId)
+        && isAdmin()
+        && isValidEvent(incoming(), eventId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().nextThaalNumber == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(eventId)
+        && isVerified()
+        && isValidEvent(incoming(), eventId)
+        && incoming().eventId == existing().eventId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (
+            isAdmin() &&
+            !incoming().diff(existing()).affectedKeys().hasAny(['upiQrStoragePath', 'upiQrUrl'])
+          ) || (
+            // Action: Atomic per-event Thaal counter increment during booking
+            existing().status == 'OPEN'
+            && incoming().nextThaalNumber == existing().nextThaalNumber + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['nextThaalNumber', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(eventId) && isSuperAdmin();
+
+      // -----------------------------------------------------------------------
+      // /events/{eventId}/allocations/{memberId} (Atomic Duplicate Lock!)
+      // -----------------------------------------------------------------------
+      match /allocations/{memberId} {
+        // Non-PII lock check so owners searching members see "Already allocated to Thaal X."
+        allow get: if isValidId(eventId) && isValidId(memberId) && isVerified();
+        allow list: if isValidId(eventId) && isVerified() && resource.data.eventId == eventId;
+
+        allow create: if isValidId(eventId)
+          && isValidId(memberId)
+          && isVerified()
+          && isValidAllocationLock(incoming(), eventId, memberId)
+          && incoming().allocatedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          // Ensure parent Thaal is approved and caller is Admin or current Thaal Owner
+          && get(/databases/$(database)/documents/events/$(eventId)/thaals/$(incoming().thaalId)).data.paymentStatus == 'APPROVED'
+          && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/events/$(eventId)/thaals/$(incoming().thaalId)).data.ownerUid == request.auth.uid
+          )
+          // Atomicity Guarantee: matching guest slot must exist after this commit
+          && getAfter(/databases/$(database)/documents/events/$(eventId)/thaals/$(incoming().thaalId)/guests/$(string(incoming().slotNumber))).data.memberId == memberId;
+
+        allow update: if false; // Locks are immutable: delete old & create new atomically
+
+        allow delete: if isValidId(eventId)
+          && isValidId(memberId)
+          && isVerified()
+          && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/events/$(eventId)/thaals/$(existing().thaalId)).data.ownerUid == request.auth.uid
+          );
+      }
+
+      // -----------------------------------------------------------------------
+      // /events/{eventId}/thaals/{thaalId}
+      // -----------------------------------------------------------------------
+      match /thaals/{thaalId} {
+        allow get: if isValidId(eventId) && isValidId(thaalId) && isVerified() && (
+          isAdmin() || existing().ownerUid == request.auth.uid || existing().bookedByUid == request.auth.uid
+        );
+        allow list: if isValidId(eventId) && isVerified() && (
+          isAdmin() || resource.data.ownerUid == request.auth.uid || resource.data.bookedByUid == request.auth.uid
+        );
+
+        allow create: if isValidId(eventId)
+          && isValidId(thaalId)
+          && isVerified()
+          && isValidThaal(incoming(), eventId, thaalId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().activeGuestCount == 0
+          && incoming().maxGuests == 8
+          && exists(/databases/$(database)/documents/events/$(eventId))
+          // Per-event numbering must match the parent counter before increment, and parent must increment atomically!
+          && incoming().thaalNumber == get(/databases/$(database)/documents/events/$(eventId)).data.nextThaalNumber
+          && getAfter(/databases/$(database)/documents/events/$(eventId)).data.nextThaalNumber == incoming().thaalNumber + 1
+          && (
+            isAdmin() || (
+              get(/databases/$(database)/documents/events/$(eventId)).data.status == 'OPEN'
+              && incoming().bookedByUid == request.auth.uid
+              && incoming().paymentStatus == 'AWAITING_PAYMENT'
+              && incoming().isForUnregistered == false
+            )
+          );
+
+        allow update: if isValidId(eventId)
+          && isValidId(thaalId)
+          && isVerified()
+          && isValidThaal(incoming(), eventId, thaalId)
+          && incoming().thaalId == existing().thaalId
+          && incoming().eventId == existing().eventId
+          && incoming().thaalNumber == existing().thaalNumber
+          && incoming().bookedByUid == existing().bookedByUid
+          && incoming().maxGuests == 8
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Tier 1: Committee Admin (including ownership transfer & payment approval)
+            isAdmin() ||
+            // Tier 2: Current Thaal Owner updating activeGuestCount only on approved Thaal
+            (
+              existing().ownerUid == request.auth.uid
+              && existing().paymentStatus == 'APPROVED'
+              && incoming().ownerUid == existing().ownerUid
+              && incoming().paymentStatus == existing().paymentStatus
+              && incoming().diff(existing()).affectedKeys().hasOnly(['activeGuestCount', 'updatedAt'])
+            ) ||
+            // Tier 3: Booking payer marking payment submitted (never APPROVED!)
+            (
+              existing().bookedByUid == request.auth.uid
+              && existing().paymentStatus in ['AWAITING_PAYMENT', 'REJECTED']
+              && incoming().paymentStatus == 'PENDING_APPROVAL'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isValidId(eventId) && isValidId(thaalId) && isAdmin();
+
+        // ---------------------------------------------------------------------
+        // /events/{eventId}/thaals/{thaalId}/guests/{slotNumber} (Strictly 1..8)
+        // ---------------------------------------------------------------------
+        match /guests/{slotNumber} {
+          allow get: if isValidId(eventId) && isValidId(thaalId) && isValidSlotId(slotNumber) && isVerified() && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/events/$(eventId)/thaals/$(thaalId)).data.ownerUid == request.auth.uid ||
+            get(/databases/$(database)/documents/events/$(eventId)/thaals/$(thaalId)).data.bookedByUid == request.auth.uid
+          );
+          allow list: if isValidId(eventId) && isValidId(thaalId) && isVerified() && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/events/$(eventId)/thaals/$(thaalId)).data.ownerUid == request.auth.uid ||
+            get(/databases/$(database)/documents/events/$(eventId)/thaals/$(thaalId)).data.bookedByUid == request.auth.uid
+          );
+
+          allow create: if isValidId(eventId)
+            && isValidId(thaalId)
+            && isValidSlotId(slotNumber)
+            && isVerified()
+            && isValidGuestSlot(incoming(), eventId, thaalId, slotNumber)
+            && incoming().addedByUid == request.auth.uid
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            // Master Gate: parent Thaal must be payment-APPROVED and caller must be Admin or current Owner
+            && get(/databases/$(database)/documents/events/$(eventId)/thaals/$(thaalId)).data.paymentStatus == 'APPROVED'
+            && (
+              isAdmin() ||
+              get(/databases/$(database)/documents/events/$(eventId)/thaals/$(thaalId)).data.ownerUid == request.auth.uid
+            )
+            // Only registered/approved members allowed in Thaal slots
+            && get(/databases/$(database)/documents/members/$(incoming().memberId)).data.registrationStatus == 'APPROVED'
+            // Atomicity Guarantee: uniqueness lock MUST exist after this transaction
+            && getAfter(/databases/$(database)/documents/events/$(eventId)/allocations/$(incoming().memberId)).data.thaalId == thaalId
+            && getAfter(/databases/$(database)/documents/events/$(eventId)/allocations/$(incoming().memberId)).data.slotNumber == incoming().slotNumber;
+
+          allow update: if isValidId(eventId)
+            && isValidId(thaalId)
+            && isValidSlotId(slotNumber)
+            && isVerified()
+            && isValidGuestSlot(incoming(), eventId, thaalId, slotNumber)
+            && incoming().eventId == existing().eventId
+            && incoming().thaalId == existing().thaalId
+            && incoming().slotNumber == existing().slotNumber
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && get(/databases/$(database)/documents/events/$(eventId)/thaals/$(thaalId)).data.paymentStatus == 'APPROVED'
+            && (
+              isAdmin() ||
+              get(/databases/$(database)/documents/events/$(eventId)/thaals/$(thaalId)).data.ownerUid == request.auth.uid
+            )
+            && (
+              // Action A: Attendance status update (same member)
+              (
+                incoming().memberId == existing().memberId
+                && incoming().diff(existing()).affectedKeys().hasOnly(['attendanceStatus', 'whatsappSentAt', 'confirmedAt', 'declinedAt', 'updatedAt'])
+              ) ||
+              // Action B: Replace guest atomically (new lock created for incoming memberId)
+              (
+                incoming().memberId != existing().memberId
+                && get(/databases/$(database)/documents/members/$(incoming().memberId)).data.registrationStatus == 'APPROVED'
+                && getAfter(/databases/$(database)/documents/events/$(eventId)/allocations/$(incoming().memberId)).data.thaalId == thaalId
+                && getAfter(/databases/$(database)/documents/events/$(eventId)/allocations/$(incoming().memberId)).data.slotNumber == incoming().slotNumber
+              )
+            );
+
+          allow delete: if isValidId(eventId)
+            && isValidId(thaalId)
+            && isValidSlotId(slotNumber)
+            && isVerified()
+            && get(/databases/$(database)/documents/events/$(eventId)/thaals/$(thaalId)).data.paymentStatus == 'APPROVED'
+            && (
+              isAdmin() ||
+              get(/databases/$(database)/documents/events/$(eventId)/thaals/$(thaalId)).data.ownerUid == request.auth.uid
+            );
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // /payments/{paymentId}
+    // -------------------------------------------------------------------------
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isVerified() && (
+        isAdmin() || existing().payerUid == request.auth.uid
+      );
+      allow list: if isVerified() && (
+        isAdmin() || resource.data.payerUid == request.auth.uid
+      );
+      allow create: if isValidId(paymentId)
+        && isVerified()
+        && isValidPayment(incoming(), paymentId)
+        && incoming().payerUid == request.auth.uid
+        && incoming().status == 'PENDING_APPROVAL'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/events/$(incoming().eventId)/thaals/$(incoming().thaalId))
+        && incoming().amountInr == get(/databases/$(database)/documents/events/$(incoming().eventId)).data.thaalPriceInr;
+      allow update: if isValidId(paymentId)
+        && isAdmin()
+        && isValidPayment(incoming(), paymentId)
+        && incoming().paymentId == existing().paymentId
+        && incoming().eventId == existing().eventId
+        && incoming().thaalId == existing().thaalId
+        && incoming().payerUid == existing().payerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /announcements/{announcementId}
+    // -------------------------------------------------------------------------
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && isVerified();
+      allow list: if isVerified() && resource.data.eventId is string;
+      allow create: if isValidId(announcementId)
+        && isAdmin()
+        && isValidAnnouncement(incoming(), announcementId)
+        && incoming().sentByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /inviteTokens/{tokenId} (Server/Cloud Functions only)
+    // -------------------------------------------------------------------------
+    match /inviteTokens/{tokenId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /auditLogs/{logId} (Immutable admin audit log)
+    // -------------------------------------------------------------------------
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && isValidAuditLog(incoming(), logId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,335 @@
+{
+  "entities": {
+    "SuperAdmin": {
+      "title": "SuperAdmin",
+      "description": "Top-level committee Super Admin registry keyed by Firebase Auth UID. Only Super Admins can grant or revoke Admin access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Committee Admin registry document keyed by Firebase Auth UID (managed by Super Admin).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII role and registration metadata for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "memberId": { "type": "string", "minLength": 0, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "MEMBER"] },
+        "registrationStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "registrationStatus", "createdAt", "updatedAt"]
+    },
+    "UserPrivateContact": {
+      "title": "UserPrivateContact",
+      "description": "Isolated PII contact details readable strictly by the owner or a Committee Admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "whatsappNumber": { "type": "string", "minLength": 0, "maxLength": 20, "pattern": "^(\\+[0-9]{7,15}|[0-9]{10,15}|)$" },
+        "fcmToken": { "type": "string", "minLength": 0, "maxLength": 512 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Centralized directory record without PII so search works safely for Thaal owners.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "searchNameLower": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "whatsappLast4": { "type": "string", "minLength": 0, "maxLength": 4, "pattern": "^[0-9]{0,4}$" },
+        "registrationStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "userUid": { "type": "string", "minLength": 0, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "requestedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "fullName", "searchNameLower", "registrationStatus", "requestedByUid", "createdAt", "updatedAt"]
+    },
+    "MemberPrivateInfo": {
+      "title": "MemberPrivateInfo",
+      "description": "Isolated WhatsApp contact PII for a directory member (Admin or linked owner only).",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "whatsappNumber": { "type": "string", "minLength": 7, "maxLength": 20, "pattern": "^(\\+[0-9]{7,15}|[0-9]{10,15})$" },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "whatsappNumber", "updatedAt"]
+    },
+    "MemberRequest": {
+      "title": "MemberRequest",
+      "description": "Unregistered member submission awaiting Committee Admin approval.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "searchNameLower": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "whatsappNumber": { "type": "string", "minLength": 7, "maxLength": 20, "pattern": "^(\\+[0-9]{7,15}|[0-9]{10,15})$" },
+        "requestedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "approvedMemberId": { "type": "string", "minLength": 0, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "reviewedByUid": { "type": "string", "minLength": 0, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "fullName", "searchNameLower", "whatsappNumber", "requestedByUid", "status", "createdAt", "updatedAt"]
+    },
+    "TolobaEvent": {
+      "title": "TolobaEvent",
+      "description": "Monthly Dares and Jamman event with independent Thaal pricing, booking window, and auto-increment counter.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "eventDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "eventTime": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "venue": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "thaalPriceInr": { "type": "number" },
+        "bookingOpenAt": { "type": "string", "format": "date-time" },
+        "bookingCloseAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["DRAFT", "OPEN", "CLOSED"] },
+        "autoCloseEnabled": { "type": "boolean" },
+        "nextThaalNumber": { "type": "integer" },
+        "upiVpa": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "upiMerchantName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "upiQrStoragePath": { "type": "string", "minLength": 0, "maxLength": 260 },
+        "upiQrUrl": { "type": "string", "minLength": 0, "maxLength": 600 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "name", "eventDate", "eventTime", "venue", "thaalPriceInr", "bookingOpenAt", "bookingCloseAt", "status", "autoCloseEnabled", "nextThaalNumber", "upiVpa", "upiMerchantName", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Thaal": {
+      "title": "Thaal",
+      "description": "Individual Thaal booking record within an event. Contains up to exactly 8 guest slots.",
+      "type": "object",
+      "properties": {
+        "thaalId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "thaalNumber": { "type": "integer" },
+        "bookedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "beneficiaryMemberId": { "type": "string", "minLength": 0, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "beneficiaryName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "isForUnregistered": { "type": "boolean" },
+        "paymentStatus": { "type": "string", "enum": ["AWAITING_PAYMENT", "PENDING_APPROVAL", "APPROVED", "REJECTED"] },
+        "activeGuestCount": { "type": "integer" },
+        "maxGuests": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["thaalId", "eventId", "thaalNumber", "bookedByUid", "ownerUid", "beneficiaryName", "isForUnregistered", "paymentStatus", "activeGuestCount", "maxGuests", "createdAt", "updatedAt"]
+    },
+    "GuestSlot": {
+      "title": "GuestSlot",
+      "description": "One of the eight numbered guest slots (1-8) inside a Thaal.",
+      "type": "object",
+      "properties": {
+        "slotNumber": { "type": "integer" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "thaalId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "thaalNumber": { "type": "integer" },
+        "memberId": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "attendanceStatus": { "type": "string", "enum": ["INVITATION_SENT", "PENDING", "CONFIRMED_WHATSAPP", "CONFIRMED_MANUAL", "DECLINED"] },
+        "addedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "replacedMemberId": { "type": "string", "minLength": 0, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "whatsappSentAt": { "type": "string", "format": "date-time" },
+        "confirmedAt": { "type": "string", "format": "date-time" },
+        "declinedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slotNumber", "eventId", "thaalId", "thaalNumber", "memberId", "memberName", "attendanceStatus", "addedByUid", "createdAt", "updatedAt"]
+    },
+    "MemberAllocationLock": {
+      "title": "MemberAllocationLock",
+      "description": "Atomic per-event uniqueness lock keyed by memberId ensuring one member belongs to at most one Thaal per event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "thaalId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "thaalNumber": { "type": "integer" },
+        "slotNumber": { "type": "integer" },
+        "allocatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "memberId", "memberName", "thaalId", "thaalNumber", "slotNumber", "allocatedByUid", "createdAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "UPI payment proof submission and admin approval record. Prepared for future Razorpay gateway support.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "thaalId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "thaalNumber": { "type": "integer" },
+        "payerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amountInr": { "type": "number" },
+        "method": { "type": "string", "enum": ["UPI_MANUAL", "RAZORPAY"] },
+        "upiTransactionRef": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-\\.]+$" },
+        "screenshotStoragePath": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["PENDING_APPROVAL", "APPROVED", "REJECTED"] },
+        "rejectionReason": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "reviewedByUid": { "type": "string", "minLength": 0, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentId", "eventId", "thaalId", "thaalNumber", "payerUid", "amountInr", "method", "upiTransactionRef", "status", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Event notification broadcast published by a Committee Admin.",
+      "type": "object",
+      "properties": {
+        "announcementId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 4, "maxLength": 1000 },
+        "audience": { "type": "string", "enum": ["ALL_MEMBERS", "THAAL_OWNERS", "UNPAID"] },
+        "sentByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["announcementId", "eventId", "title", "body", "audience", "sentByUid", "createdAt"]
+    },
+    "InviteToken": {
+      "title": "InviteToken",
+      "description": "Server-managed hashed confirmation token for WhatsApp guest RSVP links.",
+      "type": "object",
+      "properties": {
+        "tokenHash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "thaalId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotNumber": { "type": "integer" },
+        "memberId": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "used": { "type": "boolean" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tokenHash", "eventId", "thaalId", "slotNumber", "memberId", "used", "expiresAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit log for ownership transfers, payment approvals, and member decisions.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetPath": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "action", "actorUid", "targetPath", "summary", "createdAt"]
+    },
+    "RoleInvite": {
+      "title": "RoleInvite",
+      "description": "Pre-assigned user account and role created by a Super Admin, claimed when the user signs in with the matching verified email.",
+      "type": "object",
+      "properties": {
+        "inviteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emailLower": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "whatsappNumber": { "type": "string", "minLength": 0, "maxLength": 20, "pattern": "^(\\+[0-9]{7,15}|[0-9]{10,15}|)$" },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "MEMBER"] },
+        "status": { "type": "string", "enum": ["INVITED", "CLAIMED", "REVOKED"] },
+        "invitedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "claimedUid": { "type": "string", "minLength": 0, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteId", "emailLower", "displayName", "role", "status", "invitedByUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/superAdmins/{uid}": {
+      "schema": { "$ref": "#/entities/SuperAdmin" },
+      "description": "Trusted Super Admin UIDs authorized to assign/revoke Admin role."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Trusted Committee Admin UIDs."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII user role and registration metadata."
+    },
+    "/users/{uid}/private/contact": {
+      "schema": { "$ref": "#/entities/UserPrivateContact" },
+      "description": "Owner/Admin-only isolated contact PII and FCM token."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Centralized member directory without raw phone PII."
+    },
+    "/members/{memberId}/private/info": {
+      "schema": { "$ref": "#/entities/MemberPrivateInfo" },
+      "description": "Admin or linked-owner-only member WhatsApp number."
+    },
+    "/memberRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/MemberRequest" },
+      "description": "Unregistered member submissions awaiting admin approval."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/TolobaEvent" },
+      "description": "Monthly Dares and Jamman events with independent Thaal counters and pricing."
+    },
+    "/events/{eventId}/thaals/{thaalId}": {
+      "schema": { "$ref": "#/entities/Thaal" },
+      "description": "Booked Thaals for an event, numbered from 1 per event."
+    },
+    "/events/{eventId}/thaals/{thaalId}/guests/{slotNumber}": {
+      "schema": { "$ref": "#/entities/GuestSlot" },
+      "description": "Numbered guest slots (1-8) inside a Thaal."
+    },
+    "/events/{eventId}/allocations/{memberId}": {
+      "schema": { "$ref": "#/entities/MemberAllocationLock" },
+      "description": "Atomic per-event uniqueness lock preventing a member from joining two Thaals in the same event."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "UPI payment proof records and admin review history."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Committee event announcements and notification logs."
+    },
+    "/inviteTokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/InviteToken" },
+      "description": "Server-only hashed WhatsApp confirmation tokens."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrative audit logs."
+    },
+    "/roleInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/RoleInvite" },
+      "description": "Super Admin pre-assigned users and roles awaiting or having completed first sign-in."
+    }
+  }
+}

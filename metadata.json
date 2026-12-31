@@ -1,0 +1,6 @@
+{
+  "name": "TOLOBA",
+  "description": "Native Android (Kotlin/Jetpack Compose) project and Firebase backend for Toloba's monthly Dares and Jamman Thaal booking, payment verification, guest allocation, and WhatsApp attendance management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

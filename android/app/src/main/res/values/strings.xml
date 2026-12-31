@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">TOLOBA</string>
+    <string name="default_notification_channel_id">toloba_events</string>
+</resources>

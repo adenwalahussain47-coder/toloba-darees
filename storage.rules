@@ -1,0 +1,48 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdminEmail() {
+      return isSignedIn() && request.auth.token.email == 'adenwalahussain47@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isAdminEmail() || (
+        isSignedIn() &&
+        firestore.exists(/databases/ai-studio-toloba-eb6411e0-5943-4cef-98a5-97d644048ef0/documents/superAdmins/$(request.auth.uid))
+      );
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (
+        isSignedIn() &&
+        firestore.exists(/databases/ai-studio-toloba-eb6411e0-5943-4cef-98a5-97d644048ef0/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Committee UPI QR code image: readable by signed-in users, writable only by Super Admin
+    match /events/{eventId}/upi/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin()
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+
+    // Payment screenshots uploaded by payer; readable by payer or Admin
+    match /payments/{uid}/{paymentId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+  }
+}
